@@ -47,6 +47,9 @@ namespace PassingLight.Editor
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
             PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.WebGL.debugSymbols = false;
+            // Keep all scene-referenced scripts in the player.
+            PlayerSettings.SetManagedStrippingLevel(UnityEditor.Build.NamedBuildTarget.WebGL, ManagedStrippingLevel.Disabled);
+            PlayerSettings.stripEngineCode = false;
 
             string[] scenes =
             {
