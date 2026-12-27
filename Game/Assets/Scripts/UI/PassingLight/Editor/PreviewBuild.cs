@@ -42,6 +42,12 @@ namespace PassingLight.Editor
 
         static BuildResult BuildWebGL()
         {
+            // Force WebGL packaging settings in-process (batch mode does not always
+            // pick up ProjectSettings.asset edits).
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
+            PlayerSettings.WebGL.decompressionFallback = true;
+            PlayerSettings.WebGL.debugSymbols = false;
+
             string[] scenes =
             {
                 "Assets/Scenes/MainMenu.unity",
