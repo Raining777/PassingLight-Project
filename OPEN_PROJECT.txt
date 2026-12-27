@@ -1,0 +1,5 @@
+Passing Light | Unity 2022.3.62f1
+Extract this ZIP first. In Unity Hub, add the Game folder.
+Open Assets/Scenes/MainMenu.unity and press Play.
+To build for Windows, use Passing Light > Build > Full Journey (Windows).
+Keep docs beside Game for the post-build credit files.

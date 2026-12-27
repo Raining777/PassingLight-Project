@@ -1,0 +1,174 @@
+using System;
+using UnityEngine;
+
+public class LightOrb : MonoBehaviour
+{
+    [Header("Flight path")]
+    [SerializeField] private float arcHeight = 0.8f;
+    [SerializeField] private float driftAmount = 0.25f;
+    [SerializeField] private float driftWaves = 1.5f;
+
+    [Header("Look (placeholder)")]
+    [Tooltip("Generate a soft glow, a halo and a gentle trail at runtime. Turn off when using E's art.")]
+    [SerializeField] private bool buildSoftLook = true;
+    [SerializeField] private Color glowColor = new Color(1f, 0.95f, 0.75f, 1f);
+    [SerializeField] private float haloSize = 2.8f;
+    [SerializeField] private float haloAlpha = 0.25f;
+    [SerializeField] private float trailTime = 0.45f;
+    [SerializeField] private float trailAlpha = 0.45f;
+    [SerializeField] private float pulseAmount = 0.1f;
+    [SerializeField] private float pulseSpeed = 6f;
+
+    public event Action<LightOrb> Arrived;
+
+    private static Sprite softSprite;
+    private static Material spriteMaterial;
+
+    private Func<Vector3> getStart;
+    private Func<Vector3> getEnd;
+    private Action onArrive;
+    private float duration;
+    private float timer;
+    private Vector3 baseScale;
+
+    private void Awake()
+    {
+        baseScale = transform.localScale;
+        if (buildSoftLook) BuildSoftLook();
+    }
+
+    public void Launch(Func<Vector3> start, Func<Vector3> end, float flightTime, Action arrive)
+    {
+        getStart = start;
+        getEnd = end;
+        duration = Mathf.Max(0.01f, flightTime);
+        onArrive = arrive;
+        timer = 0f;
+        transform.position = start();
+
+        TrailRenderer trail = GetComponent<TrailRenderer>();
+        if (trail != null) trail.Clear();
+    }
+
+    public void Cancel()
+    {
+        onArrive = null;
+        Destroy(gameObject);
+    }
+
+    private void Update()
+    {
+        if (getStart == null) return;
+
+        timer += Time.deltaTime;
+        float t = Mathf.Clamp01(timer / duration);
+        float eased = Mathf.SmoothStep(0f, 1f, t);
+
+        Vector3 a = getStart();
+        Vector3 b = getEnd();
+        Vector3 control = (a + b) * 0.5f + Vector3.up * arcHeight;
+        Vector3 pos = Bezier(a, control, b, eased);
+
+        Vector3 dir = b - a;
+        if (dir.sqrMagnitude > 0.0001f)
+        {
+            Vector3 side = new Vector3(-dir.y, dir.x, 0f).normalized;
+            pos += side * (Mathf.Sin(eased * Mathf.PI * driftWaves * 2f) * Mathf.Sin(eased * Mathf.PI) * driftAmount);
+        }
+        transform.position = pos;
+
+        float appear = Mathf.SmoothStep(0.4f, 1f, Mathf.Clamp01(t * 4f));
+        transform.localScale = baseScale * appear * (1f + Mathf.Sin(Time.time * pulseSpeed) * pulseAmount);
+
+        if (t >= 1f)
+        {
+            Action arrive = onArrive;
+            onArrive = null;
+            getStart = null;
+            arrive?.Invoke();
+            Arrived?.Invoke(this);
+            Destroy(gameObject);
+        }
+    }
+
+    private static Vector3 Bezier(Vector3 a, Vector3 control, Vector3 b, float t)
+    {
+        float u = 1f - t;
+        return u * u * a + 2f * u * t * control + t * t * b;
+    }
+
+
+    private void BuildSoftLook()
+    {
+        Sprite soft = GetSoftSprite();
+
+        SpriteRenderer core = GetComponent<SpriteRenderer>();
+        if (core != null)
+        {
+            core.sprite = soft;
+            core.color = glowColor;
+        }
+
+        GameObject halo = new GameObject("Halo");
+        halo.transform.SetParent(transform, false);
+        halo.transform.localScale = Vector3.one * haloSize;
+        SpriteRenderer haloRenderer = halo.AddComponent<SpriteRenderer>();
+        haloRenderer.sprite = soft;
+        haloRenderer.color = new Color(glowColor.r, glowColor.g, glowColor.b, haloAlpha);
+        if (core != null)
+        {
+            haloRenderer.sortingLayerID = core.sortingLayerID;
+            haloRenderer.sortingOrder = core.sortingOrder - 1;
+        }
+
+        TrailRenderer trail = GetComponent<TrailRenderer>();
+        if (trail != null)
+        {
+            trail.time = trailTime;
+            trail.widthMultiplier = transform.localScale.x * 0.6f;
+            trail.widthCurve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(1f, 0f));
+            trail.numCapVertices = 4;
+            trail.minVertexDistance = 0.05f;
+            if (trail.sharedMaterial == null) trail.sharedMaterial = GetSpriteMaterial();
+
+            Gradient g = new Gradient();
+            g.SetKeys(
+                new[] { new GradientColorKey(glowColor, 0f), new GradientColorKey(glowColor, 1f) },
+                new[] { new GradientAlphaKey(trailAlpha, 0f), new GradientAlphaKey(0f, 1f) });
+            trail.colorGradient = g;
+        }
+    }
+
+    internal static Sprite GetSoftSprite()
+    {
+        if (softSprite != null) return softSprite;
+
+        const int size = 64;
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.wrapMode = TextureWrapMode.Clamp;
+
+        float half = (size - 1) / 2f;
+        Color[] pixels = new Color[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float r = Vector2.Distance(new Vector2(x, y), new Vector2(half, half)) / half;
+                float a = Mathf.Clamp01(1f - r);
+                pixels[y * size + x] = new Color(1f, 1f, 1f, a * a * (3f - 2f * a));
+            }
+        }
+        tex.SetPixels(pixels);
+        tex.Apply();
+
+        softSprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+        softSprite.name = "LightOrbSoftGlow";
+        return softSprite;
+    }
+
+    private static Material GetSpriteMaterial()
+    {
+        if (spriteMaterial == null) spriteMaterial = new Material(Shader.Find("Sprites/Default"));
+        return spriteMaterial;
+    }
+}
